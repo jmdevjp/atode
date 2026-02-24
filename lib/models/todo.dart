@@ -20,4 +20,18 @@ class Todo {
     final now = DateTime.now();
     return DateTime(now.year, now.month, now.day + daysOffset, hours, 0, 0);
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'dueDate': dueDate.toIso8601String(),
+        'isDone': isDone,
+      };
+
+  factory Todo.fromJson(Map<String, dynamic> json) => Todo(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        dueDate: DateTime.parse(json['dueDate'] as String),
+        isDone: json['isDone'] as bool,
+      );
 }

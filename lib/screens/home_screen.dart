@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/todo.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -13,6 +15,29 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<Todo> _todos = [];
   final TextEditingController _controller = TextEditingController();
 
+  static const _storageKey = 'todos';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTodos();
+  }
+
+  Future<void> _loadTodos() async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonStr = prefs.getString(_storageKey);
+    if (jsonStr == null) return;
+    final List<dynamic> jsonList = jsonDecode(jsonStr);
+    setState(() {
+      _todos.addAll(jsonList.map((e) => Todo.fromJson(e as Map<String, dynamic>)));
+    });
+  }
+
+  Future<void> _saveTodos() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_storageKey, jsonEncode(_todos.map((t) => t.toJson()).toList()));
+  }
+
   void _addTodo() {
     final title = _controller.text.trim();
     if (title.isEmpty) return;
@@ -24,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
         dueDate: Todo.generateDueDate(),
       ));
     });
+    _saveTodos();
     _controller.clear();
     Navigator.of(context).pop();
   }
@@ -60,12 +86,14 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       todo.isDone = !todo.isDone;
     });
+    _saveTodos();
   }
 
   void _deleteTodo(String id) {
     setState(() {
       _todos.removeWhere((t) => t.id == id);
     });
+    _saveTodos();
   }
 
   String _formatDueDate(DateTime date) {
