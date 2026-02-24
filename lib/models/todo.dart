@@ -3,7 +3,7 @@ import 'dart:math';
 class Todo {
   final String id;
   final String title;
-  final DateTime dueDate;
+  DateTime dueDate;
   bool isDone;
 
   Todo({

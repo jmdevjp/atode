@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/todo.dart';
+import '../services/notification_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,13 +16,21 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final List<Todo> _todos = [];
   final TextEditingController _controller = TextEditingController();
+  Timer? _reminderTimer;
+  final Set<String> _remindedIds = {};
 
   static const _storageKey = 'todos';
 
   @override
   void initState() {
     super.initState();
-    _loadTodos();
+    _loadTodos().then((_) {
+      _checkOverdueTodos();
+      _reminderTimer = Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => _checkOverdueTodos(),
+      );
+    });
   }
 
   Future<void> _loadTodos() async {
@@ -58,11 +68,11 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('New Todo'),
+        title: const Text('やることを追加'),
         content: TextField(
           controller: _controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'What needs to be done?'),
+          decoration: const InputDecoration(hintText: 'やることを入力してください'),
           onSubmitted: (_) => _addTodo(),
         ),
         actions: [
@@ -71,11 +81,11 @@ class _HomeScreenState extends State<HomeScreen> {
               _controller.clear();
               Navigator.of(context).pop();
             },
-            child: const Text('Cancel'),
+            child: const Text('キャンセル'),
           ),
           FilledButton(
             onPressed: _addTodo,
-            child: const Text('Add'),
+            child: const Text('追加'),
           ),
         ],
       ),
@@ -97,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _formatDueDate(DateTime date) {
-    return DateFormat('MMM d, yyyy  HH:mm').format(date);
+    return DateFormat('yyyy年M月d日 HH:mm').format(date);
   }
 
   Color _dueDateColor(DateTime dueDate) {
@@ -107,8 +117,68 @@ class _HomeScreenState extends State<HomeScreen> {
     return Colors.green;
   }
 
+  void _checkOverdueTodos() {
+    final now = DateTime.now();
+    final overdue = _todos
+        .where((t) =>
+            !t.isDone &&
+            t.dueDate.isBefore(now) &&
+            !_remindedIds.contains(t.id))
+        .toList();
+    if (overdue.isEmpty) return;
+    _showReminderDialog(overdue.first);
+  }
+
+  Future<void> _showReminderDialog(Todo todo) async {
+    await NotificationService().showNotification(todo.title);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('期日が過ぎています'),
+        content: Text('「${todo.title}」の期日が過ぎました。どうしますか？'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              setState(() {
+                todo.dueDate = DateTime.now().add(const Duration(days: 7));
+              });
+              _saveTodos();
+              _remindedIds.add(todo.id);
+              Navigator.of(context).pop();
+            },
+            child: const Text('1週間後また聞く'),
+          ),
+          TextButton(
+            onPressed: () {
+              setState(() {
+                todo.dueDate = DateTime.now().add(const Duration(days: 30));
+              });
+              _saveTodos();
+              _remindedIds.add(todo.id);
+              Navigator.of(context).pop();
+            },
+            child: const Text('1ヶ月後また聞く'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              _remindedIds.add(todo.id);
+              Navigator.of(context).pop();
+              _deleteTodo(todo.id);
+            },
+            child: const Text('削除する'),
+          ),
+        ],
+      ),
+    );
+    _checkOverdueTodos();
+  }
+
   @override
   void dispose() {
+    _reminderTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -121,13 +191,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Todo'),
+        title: const Text('あとで'),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
       body: _todos.isEmpty
           ? const Center(
               child: Text(
-                'No todos yet.\nTap + to add one.',
+                'やることがありません。\n＋ボタンで追加してください。',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey, fontSize: 16),
               ),
@@ -136,18 +206,18 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
                 if (pending.isNotEmpty) ...[
-                  _sectionHeader('Pending (${pending.length})'),
+                  _sectionHeader('未完了 (${pending.length})'),
                   ...pending.map((todo) => _todoTile(todo)),
                 ],
                 if (done.isNotEmpty) ...[
-                  _sectionHeader('Done (${done.length})'),
+                  _sectionHeader('完了 (${done.length})'),
                   ...done.map((todo) => _todoTile(todo)),
                 ],
               ],
             ),
       floatingActionButton: FloatingActionButton(
         onPressed: _showAddDialog,
-        tooltip: 'Add Todo',
+        tooltip: '追加',
         child: const Icon(Icons.add),
       ),
     );
